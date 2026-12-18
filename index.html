@@ -1312,7 +1312,7 @@
                     if (mResp.ok) {
                         const mData = await mResp.json();
                         const valid = (mData.models || [])
-                            .filter(m => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent') && /gemini/i.test(m.name) && !/embedding|tts|image|veo|lyria|aqa|audio|live|omni|robotics|computer-use|deep-research|learnlm|gemma|customtools|-exp|2\.0|2\.5-flash/i.test(m.name))
+                            .filter(m => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent') && /gemini/i.test(m.name) && !/embedding|tts|image|veo|lyria|aqa|audio|live|omni|robotics|computer-use|deep-research|learnlm|gemma|customtools|-exp|preview|2\.0|2\.5-flash/i.test(m.name))
                             .map(m => m.name.replace(/^models\//, ''));
                         const flash35Lite = valid.filter(n => /3\.5.*flash.*lite/i.test(n));
                         const flash35 = valid.filter(n => /3\.5.*flash/i.test(n) && !/lite/i.test(n));
@@ -1368,7 +1368,7 @@
 
                 const controller = new AbortController();
                 activeFetchController = controller;
-                const timeoutId = setTimeout(() => controller.abort(), 40000);
+                const timeoutId = setTimeout(() => controller.abort(), 30000);
                 try {
                     const response = await fetch(url, {
                         method: 'POST',
@@ -1778,12 +1778,12 @@ ${pageContext}${vectorBlock}
                                 const txt = await extractPdfPageText(page);
                                 if (txt) texts.push(`[עמוד ${p}]\n${txt}`);
                                 const bvp = page.getViewport({ scale: 1 });
-                                const sc = Math.min(2.4, 2400 / Math.max(bvp.width, bvp.height));
+                                const sc = Math.min(2.0, 2000 / Math.max(bvp.width, bvp.height));
                                 const vp = page.getViewport({ scale: sc });
                                 const c = document.createElement('canvas');
                                 c.width = Math.round(vp.width); c.height = Math.round(vp.height);
                                 await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
-                                imgParts.push({ inlineData: { mimeType: 'image/jpeg', data: c.toDataURL('image/jpeg', 0.9).split(',')[1] } });
+                                imgParts.push({ inlineData: { mimeType: 'image/jpeg', data: c.toDataURL('image/jpeg', 0.85).split(',')[1] } });
                             }
                             lastExtractedPdfText = texts.join('\n\n');
                             const prompt = buildEstimatePrompt(
