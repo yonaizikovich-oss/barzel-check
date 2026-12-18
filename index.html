@@ -1341,7 +1341,7 @@
             activeScanCancelled = false;
             let lastError = null;
             const attemptErrors = [];
-            const queue = [...candidateModels, ...candidateModels.slice(0, 2)];
+            const queue = candidateModels.slice(0, 5);
             for (let qIdx = 0; qIdx < queue.length; qIdx++) {
                 const modelName = queue[qIdx];
                 if (activeScanCancelled) throw new Error('הסריקה בוטלה ע"י המשתמש.');
@@ -1402,7 +1402,10 @@
                     const data = await response.json();
                     const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text;
                     if (!rawText) throw new Error('לא התקבלה תשובה תקינה מהמודל.');
-                    return safeParseGeminiJson(rawText);
+                    const parsed = safeParseGeminiJson(rawText);
+                    cachedCandidateModels = [modelName, ...candidateModels.filter(m => m !== modelName)];
+                    cachedCandidateKey = apiKey;
+                    return parsed;
                 } catch (err) {
                     clearTimeout(timeoutId);
                     lastError = err.name === 'AbortError'
@@ -1800,20 +1803,26 @@ ${pageContext}${vectorBlock}
                             }
                             lastExtractedPdfText = texts.join('\n\n');
                             const seenRows = new Set();
-                            for (let ti = 0; ti < tiles.length; ti++) {
-                                showLoading(`סורק אזור ${ti + 1} מתוך ${tiles.length} בתוכנית ברזולוציה גבוהה...`);
-                                const prompt = buildEstimatePrompt(
-                                    dimNote,
-                                    spacingNote,
-                                    `קיבלת אזור מוגדל ${ti + 1} מתוך ${tiles.length} מגיליון תוכנית גדול, עם חפיפה בין אזורים. חלץ רק חתכים/פרטים שכותרתם או רובם נראים באזור זה. קרא כל סימון בזהירות: Ø10@20 L=319 פירושו קוטר 10 כל 20 ס"מ ואורך מוט 3.19 מ׳ — לעולם לא 4Ø20. אם כותרת חתך חתוכה בקצה האזור, ציין זאת ב-notes ואל תנחש.`,
-                                    texts.join('\n\n')
-                                );
-                                const res = await callGeminiAPI(prompt, [{ inlineData: { mimeType: 'image/jpeg', data: tiles[ti].data } }]);
-                                (res.rows || []).forEach(row => {
-                                    const key = [row.section_number||row.section||'', row.raw_callout||'', row.diameter||'', row.length_m||'', row.quantity||'', row.type||''].join('|').replace(/\s+/g,'');
-                                    if (!seenRows.has(key)) { seenRows.add(key); allRows.push(row); }
+                            for (let start = 0; start < tiles.length; start += 3) {
+                                const batch = tiles.slice(start, start + 3);
+                                showLoading(`סורק אזורים ${start + 1}–${start + batch.length} מתוך ${tiles.length} במקביל ברזולוציה גבוהה...`);
+                                const results = await Promise.all(batch.map((tile, bi) => {
+                                    const ti = start + bi;
+                                    const prompt = buildEstimatePrompt(
+                                        dimNote,
+                                        spacingNote,
+                                        `קיבלת אזור מוגדל ${ti + 1} מתוך ${tiles.length} מגיליון תוכנית גדול, עם חפיפה בין אזורים. חלץ רק חתכים/פרטים שכותרתם או רובם נראים באזור זה. קרא כל סימון בזהירות: Ø10@20 L=319 פירושו קוטר 10 כל 20 ס"מ ואורך מוט 3.19 מ׳ — לעולם לא 4Ø20. אם כותרת חתך חתוכה בקצה האזור, ציין זאת ב-notes ואל תנחש.`,
+                                        texts.join('\n\n')
+                                    );
+                                    return callGeminiAPI(prompt, [{ inlineData: { mimeType: 'image/jpeg', data: tile.data } }]);
+                                }));
+                                results.forEach((res, bi) => {
+                                    (res.rows || []).forEach(row => {
+                                        const key = [row.section_number||row.section||'', row.raw_callout||'', row.diameter||'', row.length_m||'', row.quantity||'', row.type||''].join('|').replace(/\s+/g,'');
+                                        if (!seenRows.has(key)) { seenRows.add(key); allRows.push(row); }
+                                    });
+                                    if (res.notes) allNotes.push(`אזור ${start + bi + 1}: ${res.notes}`);
                                 });
-                                if (res.notes) allNotes.push(`אזור ${ti + 1}: ${res.notes}`);
                             }
                             allNotes.push('הגיליון נסרק באזורים מוגדלים חופפים כדי לקרוא סימונים קטנים. יש לוודא מול התוכנית שכל החתכים והפרטים נכללו, במיוחד חתכים בקצות האזורים.');
                             sentFastLightweight = true;
