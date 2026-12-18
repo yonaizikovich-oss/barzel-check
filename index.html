@@ -1341,7 +1341,7 @@
             activeScanCancelled = false;
             let lastError = null;
             const attemptErrors = [];
-            const queue = candidateModels.slice(0, 5);
+            const queue = candidateModels.slice(0, 2);
             for (let qIdx = 0; qIdx < queue.length; qIdx++) {
                 const modelName = queue[qIdx];
                 if (activeScanCancelled) throw new Error('הסריקה בוטלה ע"י המשתמש.');
@@ -1414,6 +1414,9 @@
                 }
             }
             const summaryErr = attemptErrors.slice(0, 3).join(' | ') || lastError?.message || '';
+            if (/exceeded your current quota|per day|free_tier/i.test(summaryErr)) {
+                throw new Error('נגמרה מכסת ה-AI החינמית היומית של המפתח שלך ב-Google. חכה לאיפוס המכסה ונסה שוב, או בדוק את המכסה ב-Google AI Studio. לא בוצע חיוב.');
+            }
             if (/high demand|overloaded|try again|unavailable/i.test(summaryErr)) {
                 throw new Error('עומס זמני בשרתי Google (' + summaryErr + '). נסה שוב בעוד מספר שניות.');
             }
@@ -1787,8 +1790,8 @@ ${pageContext}${vectorBlock}
                                 c.width = Math.round(vp.width); c.height = Math.round(vp.height);
                                 await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
                                 // A1 sheets: scan overlapping tiles at readable resolution instead of shrinking the whole sheet.
-                                const cols = c.width > c.height ? 3 : 2;
-                                const rowsN = c.width > c.height ? 2 : 3;
+                                const cols = 2;
+                                const rowsN = 2;
                                 const overlap = 0.18;
                                 for (let rI = 0; rI < rowsN; rI++) for (let cI = 0; cI < cols; cI++) {
                                     const tw = c.width / cols, th = c.height / rowsN;
