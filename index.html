@@ -1760,7 +1760,7 @@ ${pageContext}${vectorBlock}
                 if (estimateFileMime === 'application/pdf') {
                     const isHugePdf = estimateFileBase64.length > 900000;
                     let sentFastLightweight = false;
-                    if (isHugePdf && typeof pdfjsLib !== 'undefined') {
+                    if (typeof pdfjsLib !== 'undefined') {
                         try {
                             showLoading('קובץ גדול — מחלץ טקסט ותמונה קלה לשליחה מהירה...');
                             const binStr = atob(estimateFileBase64);
@@ -1771,30 +1771,51 @@ ${pageContext}${vectorBlock}
                                 new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 6000))
                             ]);
                             const texts = [];
-                            const imgParts = [];
+                            const tiles = [];
                             const pagesToRead = Math.min(pdfDoc.numPages, 6);
                             for (let p = 1; p <= pagesToRead; p++) {
                                 const page = await pdfDoc.getPage(p);
                                 const txt = await extractPdfPageText(page);
                                 if (txt) texts.push(`[עמוד ${p}]\n${txt}`);
                                 const bvp = page.getViewport({ scale: 1 });
-                                const sc = Math.min(2.0, 2000 / Math.max(bvp.width, bvp.height));
+                                const sc = 3600 / Math.max(bvp.width, bvp.height);
                                 const vp = page.getViewport({ scale: sc });
                                 const c = document.createElement('canvas');
                                 c.width = Math.round(vp.width); c.height = Math.round(vp.height);
                                 await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
-                                imgParts.push({ inlineData: { mimeType: 'image/jpeg', data: c.toDataURL('image/jpeg', 0.85).split(',')[1] } });
+                                // A1 sheets: scan overlapping tiles at readable resolution instead of shrinking the whole sheet.
+                                const cols = c.width > c.height ? 3 : 2;
+                                const rowsN = c.width > c.height ? 2 : 3;
+                                const overlap = 0.18;
+                                for (let rI = 0; rI < rowsN; rI++) for (let cI = 0; cI < cols; cI++) {
+                                    const tw = c.width / cols, th = c.height / rowsN;
+                                    const x = Math.max(0, Math.floor(cI * tw - tw * overlap / 2));
+                                    const y = Math.max(0, Math.floor(rI * th - th * overlap / 2));
+                                    const w = Math.min(c.width - x, Math.ceil(tw * (1 + overlap)));
+                                    const h = Math.min(c.height - y, Math.ceil(th * (1 + overlap)));
+                                    const tc = document.createElement('canvas'); tc.width = w; tc.height = h;
+                                    tc.getContext('2d').drawImage(c, x, y, w, h, 0, 0, w, h);
+                                    tiles.push({ page: p, part: tiles.length + 1, data: tc.toDataURL('image/jpeg', 0.88).split(',')[1] });
+                                }
                             }
                             lastExtractedPdfText = texts.join('\n\n');
-                            const prompt = buildEstimatePrompt(
-                                dimNote,
-                                spacingNote,
-                                `קיבלת ${pagesToRead} עמודים של תוכנית הקונסטרוקציה. סרוק את כל החתכים מתחילה ועד סוף וחלץ כל חתך בנפרד עם מספר החתך המדויק.`,
-                                texts.join('\n\n')
-                            );
-                            const res = await callGeminiAPI(prompt, imgParts);
-                            allRows = res.rows || [];
-                            if (res.notes) allNotes.push(res.notes);
+                            const seenRows = new Set();
+                            for (let ti = 0; ti < tiles.length; ti++) {
+                                showLoading(`סורק אזור ${ti + 1} מתוך ${tiles.length} בתוכנית ברזולוציה גבוהה...`);
+                                const prompt = buildEstimatePrompt(
+                                    dimNote,
+                                    spacingNote,
+                                    `קיבלת אזור מוגדל ${ti + 1} מתוך ${tiles.length} מגיליון תוכנית גדול, עם חפיפה בין אזורים. חלץ רק חתכים/פרטים שכותרתם או רובם נראים באזור זה. קרא כל סימון בזהירות: Ø10@20 L=319 פירושו קוטר 10 כל 20 ס"מ ואורך מוט 3.19 מ׳ — לעולם לא 4Ø20. אם כותרת חתך חתוכה בקצה האזור, ציין זאת ב-notes ואל תנחש.`,
+                                    texts.join('\n\n')
+                                );
+                                const res = await callGeminiAPI(prompt, [{ inlineData: { mimeType: 'image/jpeg', data: tiles[ti].data } }]);
+                                (res.rows || []).forEach(row => {
+                                    const key = [row.section_number||row.section||'', row.raw_callout||'', row.diameter||'', row.length_m||'', row.quantity||'', row.type||''].join('|').replace(/\s+/g,'');
+                                    if (!seenRows.has(key)) { seenRows.add(key); allRows.push(row); }
+                                });
+                                if (res.notes) allNotes.push(`אזור ${ti + 1}: ${res.notes}`);
+                            }
+                            allNotes.push('הגיליון נסרק באזורים מוגדלים חופפים כדי לקרוא סימונים קטנים. יש לוודא מול התוכנית שכל החתכים והפרטים נכללו, במיוחד חתכים בקצות האזורים.');
                             sentFastLightweight = true;
                         } catch (e) {
                             console.warn('Lightweight PDF fallback to direct PDF:', e);
@@ -1921,7 +1942,7 @@ ${pageContext}${vectorBlock}
                 distribution_length_m: dist,
                 element_count: elementCount,
                 source_basis: (r.source_basis || '').toString(),
-                confidence: numOrNull(r.confidence),
+                confidence: (() => { const c = numOrNull(r.confidence); return c === null ? null : Math.min(90, Math.max(0, c)); })(),
                 assumptions: (r.assumptions || '').toString()
             });
         }
