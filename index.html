@@ -1385,8 +1385,7 @@
                         attemptErrors.push(`${modelName}: ${msg}`);
                         const isDailyQuota = /per day|limit: 0|exceeded your current quota/i.test(msg);
                         if (isDailyQuota) {
-                            if (qIdx >= candidateModels.length) break;
-                            continue;
+                            break;
                         }
                         const isTransient = response.status >= 500 || response.status === 429 || /overloaded|high demand|try again|unavailable/i.test(msg);
                         if (isTransient || response.status === 404 || response.status === 400 || /quota|rate|limit|no longer available|not found/i.test(msg)) {
@@ -1419,6 +1418,9 @@
             }
             if (/high demand|overloaded|try again|unavailable/i.test(summaryErr)) {
                 throw new Error('עומס זמני בשרתי Google (' + summaryErr + '). נסה שוב בעוד מספר שניות.');
+            }
+            if (/load failed|failed to fetch|network/i.test(summaryErr)) {
+                throw new Error('החיבור לשרתי Google נכשל. בדוק אינטרנט/Wi-Fi, סגור ופתח את ברזל-צ\'ק ונסה שוב פעם אחת. אם חוזר, ייתכן שהמכסה החינמית היומית עדיין לא התאפסה.');
             }
             throw new Error(summaryErr || 'כל המודלים נכשלו. בדוק את תקינות מפתח ה-API.');
         }
